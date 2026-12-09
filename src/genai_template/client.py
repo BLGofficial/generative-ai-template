@@ -150,7 +150,9 @@ class LLMClient:
 
 
 def build_provider(name: str, cfg: ProviderConfig, env: Mapping[str, str] = os.environ) -> Provider:
-    api_key = env.get(cfg.api_key_env) if cfg.api_key_env else None
+    # Blank = unset, as the SDKs treat their own env vars: an explicit api_key="" would
+    # stop them from falling back to other credentials (e.g. an `ant auth login` profile).
+    api_key = (env.get(cfg.api_key_env, "").strip() or None) if cfg.api_key_env else None
     if cfg.type == "fake":
         return make_fake_provider(name=name)
     if cfg.type == "anthropic":
