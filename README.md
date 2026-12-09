@@ -1,27 +1,28 @@
 # generative-ai-template v2.0
 
-A working, provider-agnostic Python template for production GenAI apps: routing, retries,
-fallback chains, caching, rate limits, cost budgets, guardrails, versioned prompts, a
-tool-calling agent, and RAG. Every feature runs offline against a deterministic fake
-provider, so the test suite and the examples need no API keys.
+Работещ Python шаблон за продукционни GenAI приложения, независим от доставчика. Включва
+маршрутизиране между модели, повторни опити, вериги от резервни (fallback) модели, кеширане,
+ограничаване на честотата на заявките, бюджет за разходи, предпазни механизми (guardrails),
+версионирани промптове, агент с инструменти и RAG. Всяка функционалност работи офлайн срещу
+детерминистичен фалшив (fake) доставчик, така че тестовете и примерите не изискват API ключове.
 
-v2.0 rebuilds the layout of [HeyNina101/generative_ai_project](https://github.com/HeyNina101/generative_ai_project).
-That repo is a structure-only skeleton: all of its `.py`, YAML, `Dockerfile` and
-`requirements.txt` files are empty. v2.0 keeps the module names and implements them.
+v2.0 възстановява структурата на [HeyNina101/generative_ai_project](https://github.com/HeyNina101/generative_ai_project).
+Онова хранилище е само скелет: всичките му `.py`, YAML, `Dockerfile` и `requirements.txt`
+файлове са празни. v2.0 запазва имената на модулите и ги реализира.
 
-## Quickstart
+## Бърз старт
 
 ```bash
-uv sync                                  # Python 3.12+, installs dev deps + both SDKs
-uv run genai models                      # list aliases (* = default)
+uv sync                                  # Python 3.12+, инсталира dev зависимостите и двата SDK
+uv run genai models                      # списък с псевдоними (* = по подразбиране)
 uv run genai complete "hello" --model fake
 uv run genai agent "What is 17% of 2340?" --model fake
 uv run genai ingest docs/ && uv run genai ask "What is in scope?" --model fake
 ```
 
-Real providers: `ant auth login` (or set `ANTHROPIC_API_KEY`) and/or `OPENAI_API_KEY`, then
-drop `--model fake` (default alias `smart` = `claude-opus-5-5`, falling back to `balanced`
-and then `fast`).
+Реални доставчици: изпълнете `ant auth login` (или задайте `ANTHROPIC_API_KEY`) и/или
+`OPENAI_API_KEY`, след което махнете `--model fake`. Псевдонимът по подразбиране `smart` е
+`claude-opus-5-5`, с резервни `balanced` и после `fast`.
 
 ```python
 import asyncio
@@ -35,12 +36,13 @@ class Verdict(BaseModel):
 
 
 async def main() -> None:
-    client = build_client()  # reads config/model_config.yaml
-    r = await client.complete("Explain RAG in one line.")  # retry + fallback + cache + cost
+    client = build_client()  # чете config/model_config.yaml
+    # повторни опити + fallback + кеш + разходи
+    r = await client.complete("Обясни RAG с едно изречение.")
     v = await client.structured(
-        "Classify: 'WIN A FREE CRUISE'", Verdict
-    )  # validated, self-repairing
-    async for chunk in client.stream("Write a haiku about latency."):
+        "Класифицирай: 'СПЕЧЕЛИ БЕЗПЛАТЕН КРУИЗ'", Verdict
+    )  # валидиран изход, който сам се поправя
+    async for chunk in client.stream("Напиши хайку за латентността."):
         print(chunk.text, end="")
     print(client.ledger.total_usd)
 
@@ -48,83 +50,87 @@ async def main() -> None:
 asyncio.run(main())
 ```
 
-## Architecture
+## Архитектура
 
 ```
 LLMClient.complete(prompt, model="smart")
-  └─ router: alias -> [smart, balanced, fast]       fallback chain (llm/router.py)
-      └─ per provider, outermost first:
-         logging -> guardrails -> cost/budget -> cache -> rate limit -> retry -> SDK adapter
+  └─ рутер: псевдоним -> [smart, balanced, fast]      верига от резервни модели (llm/router.py)
+      └─ за всеки доставчик, от външния слой навътре:
+         logging -> guardrails -> cost/budget -> cache -> rate limit -> retry -> SDK адаптер
 ```
 
-- **Provider** is a record of two async functions (`complete`, `stream`). **Middleware** is
-  `Provider -> Provider`. Every cross-cutting concern is one composable function, testable on
-  its own.
-- Cache sits *inside* cost (hits are never billed) and *outside* the rate limiter (hits use no
-  quota). It deduplicates concurrent identical misses (single-flight) and never stores truncated
-  or refused answers.
-- Retries back off exponentially with jitter and honor `retry-after`. SDK-internal retries are
-  off, so attempts never multiply. Fallback moves to the next route on provider errors only.
-  Guardrail, budget and validation errors would fail the same way everywhere.
-- Streams retry and fall back only before the first chunk. After that, a replay would duplicate
-  text.
+- **Доставчикът (Provider)** е запис от две асинхронни функции (`complete`, `stream`).
+  **Междинният слой (middleware)** е функция `Provider -> Provider`. Всяка общосистемна грижа е
+  отделна композируема функция, която се тества самостоятелно.
+- Кешът е *вътре* в слоя за разходи (попаденията в кеша никога не се таксуват) и *извън*
+  ограничителя на честотата (попаденията не харчат квота). Той обединява едновременни еднакви
+  заявки в едно извикване (single-flight) и никога не пази отрязани или отказани отговори.
+- Повторните опити изчакват експоненциално нарастващо време със случаен елемент (jitter) и
+  спазват `retry-after`. Вградените повторни опити на SDK-тата са изключени, за да не се
+  умножават опитите. Преминаването към резервен модел става само при грешки на доставчика.
+  Грешките от guardrails, бюджет и валидация биха се повторили навсякъде.
+- При стрийминг повторен опит или преминаване към резервен модел е възможно само преди първия
+  фрагмент. След това повторението би дублирало текст.
 
-| v1 module (empty) | v2 implementation |
+| v1 модул (празен) | v2 реализация |
 | --- | --- |
-| `llm/` | neutral schemas; Anthropic, OpenAI(-compatible) and fake adapters; alias router |
+| `llm/` | неутрални схеми; адаптери за Anthropic, OpenAI (и съвместими) и fake; рутер по псевдоними |
 | `fallback/` | `RetryPolicy`, `with_retry`, `complete_with_fallback`, `stream_with_fallback` |
-| `handlers/` | typed error hierarchy and SDK-exception classifier (`retryable`, `retry_after`) |
-| `guardrails/` | PII redaction (Luhn/mod-97 checked), JSON/schema validation, injection tripwire |
-| `prompt_engineering/` | versioned YAML templates (strict render), few-shot, chains |
-| `agents/` | `@tool` decorator (schema from type hints), agent loop with approval hook, planner/executor |
-| `skills/` | safe AST calculator (DoS-guarded), UTC clock |
-| `retrieval/` | sentence-aware chunker, hashing embedder (offline), vector index, loaders, OpenAI embedder |
-| `memory/` | token-budget window that never orphans tool results; vector long-term memory |
-| `pipelines/` | immutable chat sessions; RAG with `<document>`-fenced context and citations |
-| `utils/` | TTL/LRU cache, token bucket, cost ledger, token estimates, JSON logging with PII filter |
-| `vision_audio/` | stubs that raise `NotImplementedError` (planned for v2.1) |
+| `handlers/` | типизирана йерархия от грешки и класификатор на SDK изключения (`retryable`, `retry_after`) |
+| `guardrails/` | премахване на лични данни (с проверка по Luhn/mod-97), JSON/схема валидация, детектор на prompt injection |
+| `prompt_engineering/` | версионирани YAML шаблони (стриктно попълване), few-shot, вериги |
+| `agents/` | декоратор `@tool` (схема от анотациите на типовете), агентен цикъл с одобрение, планиращ/изпълняващ агент |
+| `skills/` | безопасен калкулатор чрез AST (защитен от DoS), UTC часовник |
+| `retrieval/` | разделяне на текст по изречения, офлайн hashing embedder, векторен индекс, зареждане на документи, OpenAI embedder |
+| `memory/` | прозорец с бюджет от токени, който никога не откъсва резултат от извикването на инструмент; дългосрочна векторна памет |
+| `pipelines/` | неизменими чат сесии; RAG с контекст в `<document>` тагове и цитиране на източници |
+| `utils/` | TTL/LRU кеш, token bucket ограничител, регистър на разходите, оценка на токени, JSON логване с филтър за лични данни |
+| `vision_audio/` | заглушки, които хвърлят `NotImplementedError` (планирани за v2.1) |
 
-## Provider notes
+## Бележки за доставчиците
 
-- **Anthropic** (`anthropic>=2.18`): default model `claude-opus-5-5` with explicit `effort`.
-  `temperature` is never sent because the current API rejects it. Assistant turns replay their
-  original content blocks, so thinking blocks survive multi-turn tool use. Server-side refusal
-  fallback (`fallbacks="default"`) is on for models that support it; turn it off with
-  `server_fallbacks: false`.
-- **OpenAI**: uses Chat Completions on purpose, so the same adapter serves Ollama, vLLM,
-  LM Studio and OpenRouter through `base_url` (see the `local` provider in config).
-- Usage is normalized: `input_tokens` excludes cache reads on every provider, so costs compare
-  across providers.
+- **Anthropic** (`anthropic>=2.18`): модел по подразбиране `claude-opus-5-5` с изрично зададен
+  `effort`. `temperature` никога не се изпраща, защото текущото API го отхвърля. Отговорите на
+  асистента се изпращат обратно с оригиналните им блокове съдържание, така че блоковете с
+  разсъждения (thinking) се запазват при многостъпкова работа с инструменти. Резервният механизъм
+  на сървъра при отказ (`fallbacks="default"`) е включен за моделите, които го поддържат.
+  Изключва се с `server_fallbacks: false`.
+- **OpenAI**: нарочно използва Chat Completions, за да може същият адаптер да обслужва Ollama,
+  vLLM, LM Studio и OpenRouter чрез `base_url` (вижте доставчика `local` в конфигурацията).
+- Отчитането на токените е уеднаквено: при всички доставчици `input_tokens` не включва токените,
+  прочетени от кеша, така че разходите са сравними.
 
-## Configuration
+## Конфигурация
 
-`config/model_config.yaml` holds providers, aliases with fallbacks and pricing, and runtime
-policy (retry, cache, rate limits, guardrails, `budget_usd`, `log_content`). Override its
-location with `GENAI_CONFIG_DIR` and the default alias with `GENAI_DEFAULT_MODEL`. When no
-config is found, the client falls back to an offline fake-only setup.
+`config/model_config.yaml` съдържа доставчиците, псевдонимите с техните резервни модели и цени,
+както и политиките по време на работа (повторни опити, кеш, ограничения на честотата, guardrails,
+`budget_usd`, `log_content`). Местоположението на файла се променя с `GENAI_CONFIG_DIR`, а
+псевдонимът по подразбиране с `GENAI_DEFAULT_MODEL`. Ако не бъде намерена конфигурация,
+клиентът минава към офлайн режим само с fake доставчика.
 
-`config/prompt_templates.yaml` holds versioned prompts. Every call made from a template logs
-`prompt: name@version`, so each output traces back to the exact wording that produced it.
-Prompts and outputs are never logged unless `log_content: true`.
+`config/prompt_templates.yaml` съдържа версионираните промптове. Всяко извикване от шаблон
+записва в лога `prompt: name@version`, така че всеки резултат може да се проследи до точната
+формулировка, която го е произвела. Промптовете и отговорите не се логват, освен ако не е
+зададено `log_content: true`.
 
-## Development
+## Разработка
 
 ```bash
 uv run ruff check . && uv run ruff format --check . && uv run mypy src && uv run pytest -q
-uv run pytest -m live          # real APIs; needs ANTHROPIC_API_KEY; costs money
+uv run pytest -m live          # реални API; изисква ANTHROPIC_API_KEY; струва пари
 docker build -t genai . && docker run --rm genai models
 ```
 
-Examples in `examples/` run offline. Set `GENAI_MODEL=smart` to use Claude.
+Примерите в `examples/` работят офлайн. Задайте `GENAI_MODEL=smart`, за да използвате Claude.
 
-## Roadmap (not in v2.0)
+## Пътна карта (извън v2.0)
 
-- Eval harness (datasets, graders, regression gate in CI)
-- MCP client for external tool servers; Anthropic server tools (web search, code execution)
-- Multimodal content parts (images, PDFs, audio)
-- pgvector / Qdrant backends behind the same `add` / `search` signatures
-- OpenTelemetry tracing
+- Рамка за оценяване (набори от данни, оценители, проверка за регресии в CI)
+- MCP клиент за външни сървъри с инструменти; сървърни инструменти на Anthropic (уеб търсене, изпълнение на код)
+- Мултимодално съдържание (изображения, PDF, аудио)
+- pgvector / Qdrant зад същите сигнатури `add` / `search`
+- Проследяване с OpenTelemetry
 
-## License
+## Лиценз
 
-Apache-2.0. See `LICENSE` and `NOTICE`.
+Apache-2.0. Вижте `LICENSE` и `NOTICE`.
