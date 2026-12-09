@@ -1,0 +1,20 @@
+# logging.config.dictConfig schema. Loaded by genai_template.utils.logging.configure_logging.
+version: 1
+disable_existing_loggers: false
+formatters:
+  json:
+    (): genai_template.utils.logging.JsonFormatter
+filters:
+  redact_pii:
+    (): genai_template.utils.logging.RedactingFilter
+handlers:
+  console:
+    class: logging.StreamHandler
+    formatter: json
+    filters: [redact_pii]
+    stream: ext://sys.stderr
+loggers:
+  genai_template:
+    level: INFO
+    handlers: [console]
+    propagate: false
