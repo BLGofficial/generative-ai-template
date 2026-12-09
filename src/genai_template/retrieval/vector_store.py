@@ -9,6 +9,8 @@ from __future__ import annotations
 import heapq
 import json
 import math
+import os
+import secrets
 from collections.abc import Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -73,10 +75,21 @@ def save_index(index: VectorIndex, path: str | Path) -> None:
         "dim": index.dim,
         "entries": [{"chunk": asdict(e.chunk), "vector": e.vector} for e in index.entries],
     }
-    Path(path).parent.mkdir(parents=True, exist_ok=True)
-    tmp = Path(path).with_suffix(".tmp")
-    tmp.write_text(json.dumps(data), encoding="utf-8")
-    tmp.replace(path)  # atomic: a crash mid-write never leaves a torn index
+    target = Path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    # Unique temp file in the target's folder: concurrent writers never share one, and
+    # the same-filesystem rename stays atomic, so readers see the old or new index whole.
+    # open("x") rather than mkstemp: it honors the umask (mkstemp forces 0600).
+    tmp = target.with_name(f".{target.name}.{secrets.token_hex(8)}.tmp")
+    try:
+        with open(tmp, "x", encoding="utf-8") as f:
+            json.dump(data, f)
+            f.flush()
+            os.fsync(f.fileno())  # data on disk before the rename, or power loss can tear it
+        os.replace(tmp, target)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
 
 
 def load_index(path: str | Path) -> VectorIndex:
