@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import importlib
+from typing import Any
+
 import pytest
 from pydantic import BaseModel
 
-from genai_template.client import build_client
-from genai_template.config import Settings
+from genai_template.client import build_client, build_provider
+from genai_template.config import ProviderConfig, Settings
 from genai_template.handlers.errors import (
     AllProvidersFailedError,
     BudgetExceededError,
@@ -114,3 +117,37 @@ async def test_template_and_chain_track_prompt_version(fake_settings: Settings) 
     assert result.outputs == {"topic": "tides", "outline": "OUTLINE", "essay": "ESSAY"}
     assert calls[1].messages[0].content == "Write from: OUTLINE"
     assert [c.metadata["prompt"] for c in calls] == ["outline@2", "essay@1"]
+
+
+@pytest.mark.parametrize(
+    ("cfg", "module", "factory", "env"),
+    [
+        (
+            ProviderConfig(type="anthropic", api_key_env="ANTHROPIC_API_KEY"),
+            "genai_template.llm.providers.anthropic",
+            "make_anthropic_provider",
+            {"ANTHROPIC_API_KEY": ""},
+        ),
+        (
+            ProviderConfig(type="openai", api_key_env="OPENAI_API_KEY"),
+            "genai_template.llm.providers.openai",
+            "make_openai_provider",
+            {"OPENAI_API_KEY": "   "},
+        ),
+    ],
+)
+def test_blank_api_key_env_is_treated_as_unset(
+    monkeypatch: pytest.MonkeyPatch,
+    cfg: ProviderConfig,
+    module: str,
+    factory: str,
+    env: dict[str, str],
+) -> None:
+    # A blank line in a sourced .env must not reach the SDK as api_key="": an explicit
+    # key stops the SDK from reading its own env vars and `ant auth login` profiles.
+    seen: dict[str, Any] = {}
+    monkeypatch.setattr(
+        importlib.import_module(module), factory, lambda **kw: seen.update(kw) or "provider"
+    )
+    build_provider("p", cfg, env)
+    assert seen["api_key"] is None
