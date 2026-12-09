@@ -6,7 +6,6 @@ import argparse
 import asyncio
 import sys
 from collections.abc import Sequence
-from pathlib import Path
 
 from genai_template.agents.loop import run_agent
 from genai_template.client import LLMClient, build_client
@@ -101,7 +100,6 @@ async def _ingest(args: argparse.Namespace) -> None:
     index = await ingest(
         docs, hashing_embedder(args.dim), max_chars=args.max_chars, overlap=args.overlap
     )
-    Path(args.index).parent.mkdir(parents=True, exist_ok=True)
     save_index(index, args.index)
     print(f"indexed {len(docs)} documents, {len(index.entries)} chunks -> {args.index}")
 

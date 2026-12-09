@@ -73,6 +73,7 @@ def save_index(index: VectorIndex, path: str | Path) -> None:
         "dim": index.dim,
         "entries": [{"chunk": asdict(e.chunk), "vector": e.vector} for e in index.entries],
     }
+    Path(path).parent.mkdir(parents=True, exist_ok=True)
     tmp = Path(path).with_suffix(".tmp")
     tmp.write_text(json.dumps(data), encoding="utf-8")
     tmp.replace(path)  # atomic: a crash mid-write never leaves a torn index
