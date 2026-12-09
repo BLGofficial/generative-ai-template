@@ -98,6 +98,13 @@ async def test_index_search_save_load(tmp_path: Path) -> None:
         add(index, chunks[:1], [[1.0, 0.0]])
 
 
+def test_save_index_creates_missing_folders(tmp_path: Path) -> None:
+    # Library callers get the same behavior as `genai ingest`: a fresh path just works.
+    path = tmp_path / "new" / "nested" / "index.json"
+    save_index(VectorIndex(), path)
+    assert load_index(path) == VectorIndex()
+
+
 def test_load_documents(tmp_path: Path) -> None:
     (tmp_path / "a.md").write_text("# A\nalpha", encoding="utf-8")
     (tmp_path / "sub").mkdir()
