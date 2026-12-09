@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 import unicodedata
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -103,6 +105,33 @@ def test_save_index_creates_missing_folders(tmp_path: Path) -> None:
     path = tmp_path / "new" / "nested" / "index.json"
     save_index(VectorIndex(), path)
     assert load_index(path) == VectorIndex()
+
+
+def test_save_index_concurrent_writers_never_collide(tmp_path: Path) -> None:
+    # Writers to one path used to share `<name>.tmp`: one renamed it away under the
+    # other (FileNotFoundError) or they interleaved into a torn file.
+    embed = hashing_embedder(dim=64)
+    chunks = chunk_document(
+        Document(id="d", text=TEXT * 40, source="notes.md"), max_chars=60, overlap=0
+    )
+    vectors = asyncio.run(embed([c.text for c in chunks]))
+    indexes = [add(VectorIndex(), chunks[: n * 20], vectors[: n * 20]) for n in (1, 2, 3, 4)]
+    path = tmp_path / "index.json"
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        futures = [pool.submit(save_index, indexes[i % 4], path) for i in range(200)]
+        for f in futures:
+            f.result()  # re-raises any writer's exception
+    assert load_index(path) in indexes
+    assert [p.name for p in tmp_path.iterdir()] == ["index.json"]  # no temp files left
+
+
+def test_save_index_file_mode_matches_a_normal_write(tmp_path: Path) -> None:
+    # The atomic write must not narrow permissions (mkstemp files are 0600), or other
+    # users/containers lose read access to the index.
+    reference = tmp_path / "reference.json"
+    reference.write_text("{}", encoding="utf-8")
+    save_index(VectorIndex(), tmp_path / "index.json")
+    assert (tmp_path / "index.json").stat().st_mode == reference.stat().st_mode
 
 
 def test_load_documents(tmp_path: Path) -> None:
