@@ -11,16 +11,20 @@ import hashlib
 import itertools
 import math
 import re
+import unicodedata
 from collections.abc import Awaitable, Callable, Sequence
 from typing import Any
 
 Embedder = Callable[[Sequence[str]], Awaitable[list[list[float]]]]
 
-_WORD = re.compile(r"[a-z0-9]+")
+# Unicode letters/digits, underscore excluded: Cyrillic etc. tokenize, and ASCII text
+# splits exactly as before, so existing ASCII-only indexes keep their vectors.
+_WORD = re.compile(r"[^\W_]+")
 
 
 def _hash_vector(text: str, dim: int) -> list[float]:
-    words = _WORD.findall(text.lower())
+    # NFKC: decomposed letters (NFD from macOS/PDFs) would otherwise split words.
+    words = _WORD.findall(unicodedata.normalize("NFKC", text).lower())
     features = [(w, 1.0) for w in words] + [(f"{a} {b}", 0.5) for a, b in itertools.pairwise(words)]
     vec = [0.0] * dim
     for feature, weight in features:
