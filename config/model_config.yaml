@@ -1,0 +1,70 @@
+# Models, providers, routing and runtime policy. Validated by genai_template.config.Settings.
+# Override the file location with GENAI_CONFIG_DIR and the default alias with GENAI_DEFAULT_MODEL.
+
+default_model: smart
+
+providers:
+  anthropic:
+    type: anthropic
+    api_key_env: ANTHROPIC_API_KEY   # unset is fine: the SDK also reads an `ant auth login` profile
+    server_fallbacks: true           # server-side refusal fallback on models that support it
+  openai:
+    type: openai
+    api_key_env: OPENAI_API_KEY
+  local:                             # any OpenAI-compatible server (Ollama, vLLM, LM Studio)
+    type: openai
+    base_url: http://localhost:11434/v1
+    max_tokens_param: max_tokens     # many local servers predate max_completion_tokens
+  fake:
+    type: fake                       # offline, deterministic: tests, CI, demos
+
+# Aliases. `fallbacks` are tried in order after the alias's own retries are exhausted.
+# Pricing: USD per million tokens. Anthropic rates from Anthropic's model table (2026-11);
+# re-check before relying on cost reports. Unset cache rates fall back to the input rate.
+models:
+  smart:
+    provider: anthropic
+    model: claude-opus-5-5
+    max_tokens: 16000
+    effort: high                     # Opus 5.5 defaults to medium; set explicitly
+    fallbacks: [balanced]
+    pricing: {input_per_mtok: 4.0, output_per_mtok: 20.0, cache_read_per_mtok: 0.20}
+  balanced:
+    provider: anthropic
+    model: claude-sonnet-5-5
+    max_tokens: 16000
+    fallbacks: [fast]
+    pricing: {input_per_mtok: 2.0, output_per_mtok: 10.0, cache_read_per_mtok: 0.10}
+  fast:
+    provider: anthropic
+    model: claude-haiku-5-5
+    max_tokens: 8000
+    # rates for prompts up to 100K tokens ($0.50 / $2.50 beyond)
+    pricing: {input_per_mtok: 0.10, output_per_mtok: 0.50}
+  gpt:
+    provider: openai
+    model: gpt-5                     # set to the OpenAI model you use
+    max_tokens: 16000
+    # OpenAI list price at gpt-5 launch (2025-08); verify current pricing
+    pricing: {input_per_mtok: 1.25, output_per_mtok: 10.0, cache_read_per_mtok: 0.125}
+  local:
+    provider: local
+    model: llama3.2                  # whatever `ollama list` shows
+    max_tokens: 4096
+  fake:
+    provider: fake
+    model: fake-echo
+
+runtime:
+  retry: {max_attempts: 3, base_delay_s: 0.5, max_delay_s: 8.0}
+  cache: {enabled: true, ttl_s: 3600, max_entries: 1024}
+  rate_limit:                        # client-side; tune to your account tier
+    default: {requests_per_s: 5, burst: 10}
+    fake: {requests_per_s: 1000, burst: 1000}
+  guardrails:
+    redact_input_pii: false          # true = scrub emails/cards/keys before they leave the process
+    redact_output_pii: false
+    injection_block_threshold: null  # e.g. 0.6 to block likely prompt injection (heuristic)
+    max_output_chars: null
+  budget_usd: null                   # hard stop for this process, e.g. 5.0
+  log_content: false                 # never log prompts/outputs unless you opt in

@@ -1,0 +1,36 @@
+# Versioned prompt templates. Bump `version` on every wording change: the version is
+# logged with each call (`prompt: name@version`) so results can be traced to wording.
+templates:
+  summarize:
+    version: 1
+    description: Faithful summary with a word cap.
+    system: You summarize faithfully. Never add facts that are not in the text.
+    template: |
+      Summarize the text below in at most {{max_words}} words.
+
+      <text>
+      {{text}}
+      </text>
+    defaults:
+      max_words: "120"
+
+  classify:
+    version: 1
+    description: Single-label classification into a fixed set.
+    system: You are a strict classifier. Answer with exactly one label from the list.
+    template: |
+      Labels: {{labels}}
+
+      Item:
+      {{item}}
+
+  extract_action_items:
+    version: 1
+    description: Pull owners, tasks and dates from meeting notes.
+    system: Extract only what is stated. Use null for missing owners or dates.
+    template: |
+      List every action item in these notes with owner, task and due date.
+
+      <notes>
+      {{notes}}
+      </notes>

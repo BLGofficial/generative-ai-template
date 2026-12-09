@@ -1,0 +1,7 @@
+genai-template v2.0
+Copyright 2026 the genai-template authors
+
+The directory layout is adapted from HeyNina101/generative_ai_project
+(https://github.com/HeyNina101/generative_ai_project), licensed under the
+Apache License, Version 2.0. That project published the module structure only;
+all code in this repository is new.
