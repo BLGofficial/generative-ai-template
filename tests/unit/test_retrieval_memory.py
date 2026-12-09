@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import unicodedata
 from pathlib import Path
 
 import pytest
@@ -47,6 +48,38 @@ async def test_hashing_embedder_is_deterministic_and_semantic_enough() -> None:
     assert abs(sum(x * x for x in a) - 1.0) < 1e-9
     dot = lambda u, v: sum(x * y for x, y in zip(u, v, strict=True))  # noqa: E731
     assert dot(a, b) > dot(a, c)
+
+
+async def test_hashing_embedder_matches_non_ascii_words() -> None:
+    # Bulgarian README: Cyrillic must be tokenized, not dropped as ASCII-only noise.
+    embed = hashing_embedder(dim=256)
+    q, hit, miss = await embed(
+        [
+            "Как работи веригата от резервни модели?",
+            "Веригата от резервни модели превключва при грешка на доставчика.",
+            "Котките спят по шестнадесет часа на ден.",
+        ]
+    )
+    dot = lambda u, v: sum(x * y for x, y in zip(u, v, strict=True))  # noqa: E731
+    assert any(q)
+    assert dot(q, hit) > dot(q, miss)
+
+
+async def test_hashing_embedder_normalizes_unicode_forms() -> None:
+    # NFD "й" (и + combining breve) appears in text from macOS and PDFs; it must
+    # hash like NFC or the word splits in two.
+    embed = hashing_embedder(dim=256)
+    nfc, nfd = await embed(
+        [unicodedata.normalize("NFC", "Йордан"), unicodedata.normalize("NFD", "Йордан")]
+    )
+    assert nfc == nfd
+
+
+async def test_hashing_embedder_ascii_tokens_unchanged() -> None:
+    # Underscores still split identifiers, so ASCII-only indexes keep their vectors.
+    embed = hashing_embedder(dim=256)
+    a, b = await embed(["complete_with_fallback", "complete with fallback"])
+    assert a == b
 
 
 async def test_index_search_save_load(tmp_path: Path) -> None:
